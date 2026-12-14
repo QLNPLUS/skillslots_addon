@@ -11,5 +11,9 @@
   "keybind.skillslots.use.5": "使用技能 5",
   "keybind.skillslots.use.6": "使用技能 6",
   "keybind.skillslots.use.7": "使用技能 7",
-  "keybind.skillslots.use.8": "使用技能 8"
+  "keybind.skillslots.use.8": "使用技能 8",
+  "effect.skillslots_addon.skill_calm": "技能轮盘·静默",
+  "skillslots_addon.command.refresh": "已为 %s 重新抽取 %s 个技能槽（剩余技能点：%s）",
+  "skillslots_addon.command.peace": "已为 %s 开启 %s 秒无仇恨倒计时",
+  "skillslots_addon.command.no_points": "%s 没有技能点"
 }

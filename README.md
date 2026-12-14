@@ -56,6 +56,51 @@ SkillSlotsEvents.placeGuiClosed(event => {
 })
 ```
 
+### 4. 打开轮盘时的无仇恨倒计时（配置文件）
+
+打开技能轮盘时，服务端给玩家一段可配置时长（`peaceCountdownSeconds`，默认 **30 秒**）的无仇恨窗口：
+
+- 窗口开始时，附近（`peaceRadius`，默认 32 格）已经锁定玩家的怪物立刻丢失目标并停止寻路；
+- 窗口期间怪物无法再次把该玩家设为目标（拦截 `LivingChangeTargetEvent`）；
+- 窗口期间非玩家生物造成的伤害被取消（`peaceBlocksMobDamage`，默认开启；玩家 PvP 伤害不受影响）。
+
+**轮盘界面底部会画一条倒计时进度条**（深色底槽 + 与技能按钮同色的高亮，上方显示剩余秒数），
+条走完即无仇恨结束；关掉界面也会立刻解除。倒计时总时长由服务端下发，所以联机时
+客户端即使本地配置不同，进度条比例也不会算错。
+
+窗口期间玩家身上有 `skillslots_addon:skill_calm` 效果作为标记，脚本可用
+`entity.hasEffect('skillslots_addon:skill_calm')` 判断；把 `peaceEffectVisible` 设为 false 可隐藏效果图标
+（倒计时条不受影响）。`/skillslotsaddon peace [玩家]` 可手动触发，便于测试。
+
+> 旧版 KJS 里“打开轮盘把玩家抬到 y+100 浮空、关闭再落回原位”的位移逻辑已移除，
+> 现在改为站在原地由无仇恨窗口保护。
+
+### 5. 有技能点就原地重抽（界面不关闭）
+
+在技能轮盘里使用一个技能后，如果 `skill_point > 0`，服务端扣 1 点并重新抽取全部已解锁槽位，
+**轮盘保持打开**：
+
+- 旧流程是“关界面 → 等 7 tick → 重开”，会闪一下；
+  现在服务端只改槽位内容，SkillSlots 自己的 `dirty` 同步会把新槽位推给已经打开的界面，
+  客户端只清掉显示名缓存和“正在使用”状态，界面不重建。
+- 抽取规则与旧 KJS `skills_effect` 表一致：位掩码（`last_one:effect_whitelist` / `effect_blacklist`）、
+  前置技能、每个技能的等级上限、权重随机。
+- 抽取表在数据包 `data/skillslots_addon/skill_pools.json`，整合包可以直接覆盖，无需改 Java。
+- `refreshSlotsOnSkillUse=false` 可关掉自动扣点，把控制权交回脚本。
+- 调试命令：`/skillslotsaddon refresh [玩家]`（扣 1 点并重抽）。
+- KubeJS 服务端绑定 `SkillSlotsAddonApi`：
+  ```js
+  SkillSlotsAddonApi.refresh(player)     // 扣 1 点并原地重抽，没点数返回 false
+  SkillSlotsAddonApi.roll(player)        // 不扣点，直接重抽
+  SkillSlotsAddonApi.clear(player)       // 清空已解锁槽位
+  SkillSlotsAddonApi.peace(player)       // 给无仇恨窗口
+  SkillSlotsAddonApi.skillPoints(player) // 当前技能点
+  SkillSlotsAddonApi.isProtected(player) // 是否在无仇恨窗口内
+  ```
+- 每次扣点后服务端会发出 Forge 事件 `com.skillslotsaddon.SkillSlotRefreshEvent`
+  （`event.serverPlayer`、`event.remainingPoints`）。旧 KJS 里负责 HUD 的
+  `syncToClient(player, "skill_point", 1)` 就挂在这个事件上，因此 addon 扣点后 HUD 会立刻同步。
+
 ### 客户端主动打开技能轮盘
 
 客户端脚本（`kubejs/client_scripts/`）可以通过 `SkillSlotsGui` 主动打开/关闭技能轮盘：
@@ -101,6 +146,11 @@ KeyBindEvents.on('your_custom_key', event => {
   - `maxSlots`：1-8，默认 **8**
   - `beginnerSlots`：0-8，默认 0
   - `enableBlockRightClick` / `enableEntityRightClick` / `enableItemRightClick`：默认 true
+  - `peaceCountdownSeconds`：打开轮盘后的无仇恨倒计时（秒），默认 **30**，0 关闭
+  - `peaceRadius`：无仇恨开始时清理怪物目标的半径，默认 **32** 格
+  - `peaceBlocksMobDamage`：无仇恨期间是否取消非玩家生物的伤害，默认 true
+  - `peaceEffectVisible`：是否显示 `skill_calm` 效果图标，默认 true（界面倒计时条始终显示）
+  - `refreshSlotsOnSkillUse`：使用技能后是否自动扣 1 点并原地重抽，默认 true
 - `config/skillslots_addon-client.toml`（客户端生效）
   - `layoutMode`：AUTO / DIAMOND / HORIZONTAL，默认 AUTO
   - `hideLockedSlots`：默认 false
@@ -116,7 +166,7 @@ KeyBindEvents.on('your_custom_key', event => {
 
 ## 安装
 
-把 `build/libs/skillslots_addon-1.0.20.jar` 放入 `mods` 目录，需要：
+把 `build/libs/skillslots_addon-1.3.0.jar` 放入 `mods` 目录，需要：
 
 - Minecraft 1.20.1 + Forge 47.x
 - SkillSlots 2.1.1+forge（必备，mods.toml 已声明依赖）
@@ -132,7 +182,7 @@ $env:JAVA_HOME='C:/Program Files/Java/jdk-17'
 .\gradlew.bat build --offline
 ```
 
-产物位于 `build/libs/skillslots_addon-1.0.20.jar`。
+产物位于 `build/libs/skillslots_addon-1.3.0.jar`。
 
 ## 实现说明
 

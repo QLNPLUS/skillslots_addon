@@ -15,6 +15,8 @@ public final class SkillSlotsKubePlugin extends KubeJSPlugin {
 	public void registerBindings(BindingsEvent event) {
 		if (event.getType() == ScriptType.CLIENT) {
 			event.add("SkillSlotsGui", SkillSlotsGuiApi.INSTANCE);
+		} else if (event.getType() == ScriptType.SERVER) {
+			event.add("SkillSlotsAddonApi", SkillSlotsAddonApi.INSTANCE);
 		}
 	}
 }

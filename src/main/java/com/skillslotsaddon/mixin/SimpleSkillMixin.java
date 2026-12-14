@@ -11,12 +11,16 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.BlockHitResult;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import snownee.skillslots.skill.SimpleSkill;
 import com.skillslotsaddon.AddonConfig;
+import com.skillslotsaddon.skill.SkillPointRefresher;
 
 /**
  * Config-gated right-click triggers inside SimpleSkill.finishUsing: block use,
@@ -82,5 +86,21 @@ public abstract class SimpleSkillMixin {
 					target = "Lnet/minecraft/world/item/ItemStack;m_41671_(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/LivingEntity;)Lnet/minecraft/world/item/ItemStack;"))
 	private ItemStack skillslotsaddon$finishUsingItem(ItemStack stack, Level level, LivingEntity entity) {
 		return AddonConfig.itemRightClickEnabled() ? stack.finishUsingItem(level, entity) : stack;
+	}
+
+	/**
+	 * Spends a skill point and re-rolls the wheel once the skill has actually
+	 * been used on the server.
+	 *
+	 * <p>The injection sits at TAIL so it runs after the vanilla right-click
+	 * chain (which is where KubeJS handlers add the applied effect and its
+	 * attributes). Re-rolling then observes the updated levels, and the client
+	 * keeps the wheel open: only the slot contents change.</p>
+	 */
+	@Inject(method = "finishUsing", at = @At("TAIL"))
+	private void skillslotsaddon$refreshAfterUse(Player player, int slot, CallbackInfo ci) {
+		if (player instanceof ServerPlayer serverPlayer) {
+			SkillPointRefresher.refreshAfterSkillUse(serverPlayer);
+		}
 	}
 }

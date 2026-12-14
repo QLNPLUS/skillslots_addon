@@ -6,3 +6,7 @@ run/
 
 # SkillSlots is a local compile-only dependency and must not be redistributed.
 libs/*.jar
+_ref/
+
+# Local tooling / attached assets
+.narrafork/

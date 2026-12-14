@@ -53,6 +53,11 @@ dependencies {
         compileOnly fileTree(dir: project.property('local_mods_dir'), include: [
                 '*kubejs-forge*.jar', '*rhino-forge*.jar', '*architectury*.jar'
         ])
+        // runClient only: SkillSlots/Kiwi must be present at runtime or the mod
+        // refuses to load (mandatory dependency in mods.toml).
+        runtimeOnly fileTree(dir: project.property('local_mods_dir'), include: [
+                '*SkillSlots*.jar', '*Kiwi*.jar'
+        ])
     }
 }
 

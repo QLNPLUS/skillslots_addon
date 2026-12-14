@@ -13,25 +13,31 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.effect.MobEffectInstance;
+import java.util.Arrays;
 import java.util.Locale;
 import snownee.skillslots.SkillSlotsHandler;
 import snownee.skillslots.SkillSlotsCommonConfig;
 import snownee.skillslots.skill.Skill;
 import snownee.skillslots.client.gui.UseScreen;
 import com.skillslotsaddon.AddonConfig;
+import com.skillslotsaddon.AddonEffects;
 import com.skillslotsaddon.SkillSlotsAddonKeys;
+import com.skillslotsaddon.client.ClientPeaceState;
+import com.skillslotsaddon.client.WheelRefreshable;
 
 /**
  * Supports up to 8 skill wheel buttons and switches the wheel to a horizontal
  * row when maxSlots >= 5 or when the layoutMode config requests it.
  */
 @Mixin(value = UseScreen.class, remap = false)
-public abstract class UseScreenMixin {
+public abstract class UseScreenMixin implements WheelRefreshable {
 
 	@Shadow
 	private float openTick;
@@ -47,6 +53,12 @@ public abstract class UseScreenMixin {
 
 	@Shadow
 	private int useIndex;
+
+	@Shadow
+	private Component[] names;
+
+	@Shadow
+	private float useTicks;
 
 	@Shadow
 	private void drawButton(GuiGraphics graphics, float xCenter, float yCenter, int mouseX, int mouseY, int index, float pTicks) {
@@ -163,7 +175,11 @@ public abstract class UseScreenMixin {
 
 	@Unique
 	private int skillslotsaddon$visibleCount(int maxSlots) {
-		if (AddonConfig.hideLockedSlots() && handler != null) {
+		// SkillSlotsHandler.getItem() throws once index >= getContainerSize(), so
+		// never ask for more slots than the player actually has unlocked. Asking
+		// for maxSlots here made an unskilled player's wheel draw slots 5-8 and
+		// blow up mid-render, which left the screen stuck and unable to close.
+		if (handler != null) {
 			return Math.min(maxSlots, handler.getContainerSize());
 		}
 		return maxSlots;
@@ -171,7 +187,8 @@ public abstract class UseScreenMixin {
 
 	@Unique
 	private boolean skillslotsaddon$isHidden(int index) {
-		return AddonConfig.hideLockedSlots() && handler != null && index >= handler.getContainerSize();
+		// Same reason: drawing an index past the unlocked slots reads out of bounds.
+		return handler != null && index >= handler.getContainerSize();
 	}
 
 	/**
@@ -295,9 +312,111 @@ public abstract class UseScreenMixin {
 		return key.getDisplayName().getString();
 	}
 
+	/**
+	 * Drops the wheel's cached display names and its in-progress use state so a
+	 * server-side re-roll shows up immediately without reopening the screen.
+	 */
+	@Override
 	@Unique
-	private static String skillslotsaddon$prettifyKey(String name) {
-		return switch (name) {
+	public void skillslotsaddon$invalidateDisplay() {
+		Arrays.fill(this.names, null);
+		this.useIndex = -1;
+		this.useTicks = 0.0F;
+	}
+
+	/**
+	 * Draws the shield countdown bar under the wheel.
+	 *
+	 * <p>Everything is a flat {@link GuiGraphics#fill} call — no gradients, no
+	 * hand-written vertex buffers — so the rectangles are guaranteed to be drawn
+	 * by vanilla's own GUI pipeline. The look copies the wheel's invariants: the
+	 * same dark grey ({@code 0x1A1A1A}), a translucent plate, a 2px border, and a
+	 * halo that only exists outside the plate and fades over 5px.</p>
+	 */
+	@Inject(method = "m_88315_", at = @At("TAIL"))
+	private void skillslotsaddon$drawPeaceCountdown(GuiGraphics graphics, int mouseX, int mouseY, float pTicks, CallbackInfo ci) {
+		// openTick is the overlay's fade-in progress. Nothing used to advance it,
+		// so every addon-drawn element (extra buttons, key hints, this bar) sat at
+		// alpha 0 forever and never appeared on screen. Advance it once per frame.
+		openTick = Math.min(1.0F, openTick + Math.max(0.02F, pTicks * 0.05F));
+		Minecraft minecraft = Minecraft.getInstance();
+		LocalPlayer player = minecraft.player;
+		if (player == null || handler == null) {
+			return;
+		}
+		MobEffectInstance effect = player.getEffect(AddonEffects.SKILL_CALM.get());
+		if (effect == null) {
+			return;
+		}
+		int total = ClientPeaceState.totalTicks();
+		if (total <= 0) {
+			return;
+		}
+		float openAlpha = openTick;
+		if (openAlpha <= 0.0F) {
+			return;
+		}
+		float progress = Math.min(1.0F, Math.max(0.0F, (float) effect.getDuration() / total));
+
+		int barWidth = 132;
+		int barHeight = 12;
+		int x1 = (minecraft.getWindow().getGuiScaledWidth() - barWidth) / 2;
+		int y1 = minecraft.getWindow().getGuiScaledHeight() / 2 + 78;
+		int x2 = x1 + barWidth;
+		int y2 = y1 + barHeight;
+		int filled = Math.round(barWidth * progress);
+
+		// The wheel's own grey; only opacity changes between track, fill, border.
+		int grey = 0x1A1A1A;
+		int borderAlpha = (int) (0.85F * openAlpha * 255.0F);
+		int fillAlpha = (int) (0.70F * openAlpha * 255.0F);
+		int trackAlpha = (int) (0.25F * openAlpha * 255.0F);
+
+		// Outer halo: five 1px rings at the same low alpha. They tile without
+		// overlapping (top/bottom run the full width, left/right only between
+		// them), so the accumulated opacity steps 0.04 -> 0.20 over 5px, which is
+		// the same falloff the buttons' shadow uses.
+		int glowLayers = 5;
+		int glowUnit = Math.max(1, (int) (0.2F * openAlpha * 255.0F / glowLayers));
+		int glowColor = (glowUnit << 24) | grey;
+		for (int ring = glowLayers; ring >= 1; ring--) {
+			int edge = ring;
+			graphics.fill(x1 - edge, y1 - edge, x2 + edge, y1, glowColor);
+			graphics.fill(x1 - edge, y2, x2 + edge, y2 + edge, glowColor);
+			graphics.fill(x1 - edge, y1, x1, y2, glowColor);
+			graphics.fill(x2, y1, x2 + edge, y2, glowColor);
+		}
+
+		// Groove stays see-through, the elapsed-so-far part is solid. Same hue,
+		// so the bar reads as one material at two fill levels.
+		if (filled < barWidth) {
+			graphics.fill(x1 + filled, y1, x2, y2, (trackAlpha << 24) | grey);
+		}
+		if (filled > 0) {
+			graphics.fill(x1, y1, x1 + filled, y2, (fillAlpha << 24) | grey);
+		}
+
+		// Border last, so it stays crisp against both groove and fill.
+		int t = 2;
+		int borderColor = (borderAlpha << 24) | grey;
+		graphics.fill(x1 - t, y1 - t, x2 + t, y1, borderColor);
+		graphics.fill(x1 - t, y2, x2 + t, y2 + t, borderColor);
+		graphics.fill(x1 - t, y1, x1, y2, borderColor);
+		graphics.fill(x2, y1, x2 + t, y2, borderColor);
+
+		String remaining = String.format(Locale.ROOT, "%.1fs", effect.getDuration() / 20.0F);
+		float scale = 0.7F;
+		int textColor = ((int) (openAlpha * 255) << 24) | 0xFFFFFF;
+		graphics.pose().pushPose();
+		graphics.pose().translate(x1 + barWidth / 2.0F, y1 + (barHeight - 9.0F * scale) / 2.0F, 0);
+		graphics.pose().scale(scale, scale, 1.0F);
+		graphics.drawString(
+				minecraft.font, remaining, -minecraft.font.width(remaining) / 2, 0, textColor, true);
+		graphics.pose().popPose();
+	}
+
+	@Unique
+	private static String skillslotsaddon$prettifyKey(String name) {		return switch (name) {
 			case "left.control" -> "Ctrl";
 			case "right.control" -> "RCtrl";
 			case "left.shift" -> "Shift";

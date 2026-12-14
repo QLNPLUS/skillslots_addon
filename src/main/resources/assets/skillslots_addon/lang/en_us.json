@@ -11,5 +11,9 @@
   "keybind.skillslots.use.5": "Use Skill 5",
   "keybind.skillslots.use.6": "Use Skill 6",
   "keybind.skillslots.use.7": "Use Skill 7",
-  "keybind.skillslots.use.8": "Use Skill 8"
+  "keybind.skillslots.use.8": "Use Skill 8",
+  "effect.skillslots_addon.skill_calm": "Wheel Peace",
+  "skillslots_addon.command.refresh": "Re-rolled %s slot(s) for %s (skill points left: %s)",
+  "skillslots_addon.command.peace": "Started the aggro shield for %s (%s seconds)",
+  "skillslots_addon.command.no_points": "%s has no skill points"
 }
