@@ -97,18 +97,28 @@ public final class SkillSlotRoller {
 	}
 
 	/**
-	 * The tag KubeJS actually stores {@code player.persistentData} in.
+	 * The tag KubeJS actually keeps {@code player.persistentData} in.
 	 *
-	 * <p>KubeJS keeps script-written player data under {@code Data.KubeJSPersistentData},
-	 * not in Forge's {@code getPersistentData()} tag. Reading the wrong one silently
-	 * returned 0 points and an empty effect list, which made both the point spend and
-	 * the level cap look broken. Fall back to Forge's tag when KubeJS is absent.</p>
+	 * <p>KubeJS exposes the live in-memory tag through
+	 * {@code EntityKJS#kjs$getRawPersistentData()}. Serialising the player with
+	 * {@code saveWithoutId()} only yields the last saved copy, so any value written
+	 * at runtime (for example {@code all_effect} right after a skill is used) is
+	 * missing from it - which made skill levels read as 0 even though the KubeJS
+	 * HUD showed them correctly. Reflection keeps KubeJS an optional dependency.</p>
 	 */
 	public static CompoundTag playerData(ServerPlayer player) {
-		CompoundTag root = new CompoundTag();
-		player.saveWithoutId(root);
-		CompoundTag kube = root.getCompound("KubeJSPersistentData");
-		return kube.isEmpty() ? player.getPersistentData() : kube;
+		try {
+			Class<?> entityKjs = Class.forName("dev.latvian.mods.kubejs.core.EntityKJS");
+			if (entityKjs.isInstance(player)) {
+				Object tag = entityKjs.getMethod("kjs$getRawPersistentData").invoke(player);
+				if (tag instanceof CompoundTag compound) {
+					return compound;
+				}
+			}
+		} catch (Throwable ignored) {
+			// KubeJS absent or changed shape: fall through to Forge's tag.
+		}
+		return player.getPersistentData();
 	}
 
 	/** Reads the applied skill levels stored by the KubeJS effect scripts. */

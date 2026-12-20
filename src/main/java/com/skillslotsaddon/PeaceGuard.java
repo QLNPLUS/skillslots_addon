@@ -87,10 +87,13 @@ public final class PeaceGuard {
 	@SubscribeEvent
 	public static void onChangeTarget(LivingChangeTargetEvent event) {
 		if (event.getNewTarget() instanceof ServerPlayer player && isProtected(player)) {
-			// Keep the mob without a target instead of cancelling the event: a
-			// cancelled event would leave the previous (possibly valid) target in
-			// place, while a null target makes the mob drop aggro entirely.
-			event.setNewTarget(null);
+			// Never write null here. Forge's StartAttacking copies the event value
+			// straight into the BEHAVIOR_TARGET MemoryModule, and Brain memories
+			// cannot hold null, so a null target NPEs the server thread the moment
+			// any piglin-style mob tries to lock onto a shielded player. Cancelling
+			// makes StartAttacking bail out before writing anything; the periodic
+			// dropTargets() sweep clears whatever target was held before.
+			event.setCanceled(true);
 		}
 	}
 
