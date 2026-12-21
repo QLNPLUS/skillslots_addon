@@ -109,14 +109,33 @@ public final class SkillSlotRoller {
 	public static CompoundTag playerData(ServerPlayer player) {
 		try {
 			Class<?> entityKjs = Class.forName("dev.latvian.mods.kubejs.core.EntityKJS");
-			if (entityKjs.isInstance(player)) {
-				Object tag = entityKjs.getMethod("kjs$getRawPersistentData").invoke(player);
-				if (tag instanceof CompoundTag compound) {
-					return compound;
+			for (String methodName : new String[] { "kjs$getRawPersistentData", "kjs$getPersistentData" }) {
+				try {
+					Object tag = entityKjs.getMethod(methodName).invoke(player);
+					if (tag instanceof CompoundTag compound && (!compound.isEmpty()
+							|| compound.contains(SKILL_POINT_KEY) || compound.contains(APPLIED_EFFECT_KEY))) {
+						return compound;
+					}
+				} catch (Throwable ignored) {
+					// Try the other KubeJS accessor.
 				}
 			}
 		} catch (Throwable ignored) {
-			// KubeJS absent or changed shape: fall through to Forge's tag.
+			// KubeJS absent: use the serialized fallback below.
+		}
+		// Some KubeJS builds do not expose the raw accessor on the concrete
+		// ServerPlayer class. saveWithoutId still contains the last persisted
+		// KubeJS tag, which is preferable to silently reading Forge's unrelated
+		// persistent-data namespace and treating every level as zero.
+		try {
+			CompoundTag saved = new CompoundTag();
+			player.saveWithoutId(saved);
+			CompoundTag kube = saved.getCompound("KubeJSPersistentData");
+			if (!kube.isEmpty()) {
+				return kube;
+			}
+		} catch (Throwable ignored) {
+			// Fall through for installations without KubeJS.
 		}
 		return player.getPersistentData();
 	}

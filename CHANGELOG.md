@@ -1,3 +1,9 @@
+## 1.3.2 - 2026-12-21
+
+- 技能点与效果等级的读取更稳：`playerData()` 依次尝试 KubeJS 的 `kjs$getRawPersistentData`
+  与 `kjs$getPersistentData`，拿到空 tag 时继续回退到存档快照，最后才用 Forge 的持久数据。
+  避免个别 KubeJS 构建上只试一个方法名就读不到 `all_effect`、等级继续显示 0。
+
 ## 1.3.1 - 2026-12-20
 
 - 修复技能等级一直显示 0：addon 读取技能点与效果等级时改用 KubeJS 的 `kjs$getRawPersistentData()`，
