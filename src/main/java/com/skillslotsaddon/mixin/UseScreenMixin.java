@@ -333,12 +333,32 @@ public abstract class UseScreenMixin implements WheelRefreshable {
 	 * same dark grey ({@code 0x1A1A1A}), a translucent plate, a 2px border, and a
 	 * halo that only exists outside the plate and fades over 5px.</p>
 	 */
+	/**
+	 * SkillSlots closes the wheel the moment a skill finishes charging. The addon
+	 * re-rolls the slots in place exactly then, so instead of closing we reset the
+	 * use state and stay on the screen - otherwise rapid clicks look like the
+	 * wheel closes itself and points cannot be spent several times in a row.
+	 */
+	@Redirect(
+			method = "m_88315_",
+			at = @At(
+					value = "INVOKE",
+					target = "Lsnownee/skillslots/client/gui/UseScreen;m_7379_()V"))
+	private void skillslotsaddon$keepOpenAfterUse(UseScreen screen) {
+		useIndex = -1;
+		useTicks = 0.0F;
+	}
+
 	@Inject(method = "m_88315_", at = @At("TAIL"))
 	private void skillslotsaddon$drawPeaceCountdown(GuiGraphics graphics, int mouseX, int mouseY, float pTicks, CallbackInfo ci) {
 		// openTick is the overlay's fade-in progress. Nothing used to advance it,
 		// so every addon-drawn element (extra buttons, key hints, this bar) sat at
-		// alpha 0 forever and never appeared on screen. Advance it once per frame.
-		openTick = Math.min(1.0F, openTick + Math.max(0.02F, pTicks * 0.05F));
+		// alpha 0 forever and never appeared on screen. Only advance while the
+		// wheel is open: SkillSlots fades it back out with its own -0.4/tick, and
+		// forcing +0.02 here would stall that close animation.
+		if (!closing) {
+			openTick = Math.min(1.0F, openTick + Math.max(0.02F, pTicks * 0.05F));
+		}
 		Minecraft minecraft = Minecraft.getInstance();
 		LocalPlayer player = minecraft.player;
 		if (player == null || handler == null) {

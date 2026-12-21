@@ -166,7 +166,7 @@ KeyBindEvents.on('your_custom_key', event => {
 
 ## 安装
 
-把 `build/libs/skillslots_addon-1.3.2.jar` 放入 `mods` 目录，需要：
+把 `build/libs/skillslots_addon-1.3.3.jar` 放入 `mods` 目录，需要：
 
 - Minecraft 1.20.1 + Forge 47.x
 - SkillSlots 2.1.1+forge（必备，mods.toml 已声明依赖）
@@ -182,7 +182,7 @@ $env:JAVA_HOME='C:/Program Files/Java/jdk-17'
 .\gradlew.bat build --offline
 ```
 
-产物位于 `build/libs/skillslots_addon-1.3.2.jar`。
+产物位于 `build/libs/skillslots_addon-1.3.3.jar`。
 
 ## 实现说明
 
